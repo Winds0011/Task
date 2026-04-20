@@ -1,0 +1,199 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────
+//  USERS
+// ─────────────────────────────────────────
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  password     String
+  name         String
+  avatar       String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  projects     Project[]
+  leads        Lead[]
+  emailAccounts EmailAccount[]
+  campaigns    Campaign[]
+  emailLogs    EmailLog[]
+
+  @@map("users")
+}
+
+// ─────────────────────────────────────────
+//  PROJECTS
+// ─────────────────────────────────────────
+model Project {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  color       String   @default("#6366f1")
+  userId      String   @map("user_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  leads       ProjectLead[]
+  campaigns   Campaign[]
+
+  @@map("projects")
+}
+
+// ─────────────────────────────────────────
+//  LEADS
+// ─────────────────────────────────────────
+enum LeadTag {
+  hot
+  cold
+  follow_up
+  prospect
+  customer
+  churned
+}
+
+enum EmailValidity {
+  unknown
+  valid
+  invalid
+  risky
+}
+
+model Lead {
+  id             String        @id @default(uuid())
+  name           String
+  company        String?
+  email          String
+  phone          String?
+  notes          String?
+  tag            LeadTag       @default(cold)
+  emailValidity  EmailValidity @default(unknown) @map("email_validity")
+  userId         String        @map("user_id")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projects       ProjectLead[]
+  emailLogs      EmailLog[]
+
+  @@map("leads")
+}
+
+// Junction table: leads can belong to multiple projects
+model ProjectLead {
+  projectId  String   @map("project_id")
+  leadId     String   @map("lead_id")
+  addedAt    DateTime @default(now()) @map("added_at")
+
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  lead       Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, leadId])
+  @@map("project_leads")
+}
+
+// ─────────────────────────────────────────
+//  EMAIL ACCOUNTS
+// ─────────────────────────────────────────
+enum EmailProvider {
+  gmail
+  outlook
+  other
+}
+
+model EmailAccount {
+  id           String        @id @default(uuid())
+  emailAddress String        @map("email_address")
+  provider     EmailProvider @default(gmail)
+  displayName  String?       @map("display_name")
+  isActive     Boolean       @default(true) @map("is_active")
+  dailyLimit   Int           @default(500) @map("daily_limit")
+  userId       String        @map("user_id")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaigns    Campaign[]
+  emailLogs    EmailLog[]
+
+  @@map("email_accounts")
+}
+
+// ─────────────────────────────────────────
+//  CAMPAIGNS
+// ─────────────────────────────────────────
+enum CampaignStatus {
+  draft
+  active
+  paused
+  completed
+  archived
+}
+
+model Campaign {
+  id             String         @id @default(uuid())
+  name           String
+  subject        String
+  body           String         @db.Text
+  status         CampaignStatus @default(draft)
+  projectId      String         @map("project_id")
+  emailAccountId String         @map("email_account_id")
+  userId         String         @map("user_id")
+  scheduledAt    DateTime?      @map("scheduled_at")
+  sentAt         DateTime?      @map("sent_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  emailAccount   EmailAccount   @relation(fields: [emailAccountId], references: [id])
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailLogs      EmailLog[]
+
+  @@map("campaigns")
+}
+
+// ─────────────────────────────────────────
+//  EMAIL LOGS  (one row per email sent)
+// ─────────────────────────────────────────
+enum EmailStatus {
+  sent
+  opened
+  no_response
+  replied
+  deal_closed
+  rejected
+}
+
+model EmailLog {
+  id             String       @id @default(uuid())
+  trackingId     String       @unique @default(uuid()) @map("tracking_id")
+  subject        String
+  status         EmailStatus  @default(sent)
+  leadId         String       @map("lead_id")
+  campaignId     String?      @map("campaign_id")
+  emailAccountId String       @map("email_account_id")
+  userId         String       @map("user_id")
+  sentAt         DateTime     @default(now()) @map("sent_at")
+  openedAt       DateTime?    @map("opened_at")
+  repliedAt      DateTime?    @map("replied_at")
+  openCount      Int          @default(0) @map("open_count")
+  notes          String?
+
+  lead           Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  campaign       Campaign?    @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  emailAccount   EmailAccount @relation(fields: [emailAccountId], references: [id])
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([trackingId])
+  @@index([userId, sentAt])
+  @@index([leadId])
+  @@index([campaignId])
+  @@map("email_logs")
+}
